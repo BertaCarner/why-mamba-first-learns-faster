@@ -15,6 +15,7 @@ line and hollow markers, so each pair reads together.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -109,14 +110,18 @@ def load_runs(results: Path) -> dict[str, dict[int, dict]]:
                 run[kind] = json.loads(p.read_text())
         runs.setdefault(variant, {})[seed] = run
 
-    for v in VARIANT_ORDER:
-        for p in sorted(results.glob(f"{v}_s*_train_log.json")):
-            seed = int(p.stem.split("_s")[-1].replace("_train_log", ""))
-            add(v, seed, p, results, v)
+    # Match the whole name: a glob like "AAAA_s*" would also pick up
+    # "AAAA_shift_s42_train_log.json".
+    pattern = re.compile(r"^(?P<name>.+)_s(?P<seed>\d+)_train_log$")
+    for p in sorted(results.glob("*_train_log.json")):
+        m = pattern.match(p.stem)
+        if m and m["name"] in VARIANT_ORDER:
+            add(m["name"], int(m["seed"]), p, results, m["name"])
     p1 = results / "from_part1"
-    for p in sorted(p1.glob("hybrid_am_s*_train_log.json")):
-        seed = int(p.stem.split("_s")[-1].replace("_train_log", ""))
-        add("AMAM", seed, p, p1, "hybrid_am")
+    for p in sorted(p1.glob("*_train_log.json")):
+        m = pattern.match(p.stem)
+        if m and m["name"] == "hybrid_am":
+            add("AMAM", int(m["seed"]), p, p1, "hybrid_am")
     return runs
 
 
