@@ -4,6 +4,7 @@
     figure_training.png        recall accuracy over training, one line per seed
     figure_init_vs_speed.png   previous token readable at initialisation vs speed
     figure_pieces.png          each piece of the circuit over training (pieces.py)
+    figure_dose.png            experiment 3: shift strength vs speed
 
 results/summary.json collects the numbers behind them.
 
@@ -48,18 +49,26 @@ matplotlib.rcParams.update({
     "lines.linewidth": 2.0, "lines.markersize": 5,
 })
 
-VARIANT_ORDER = ["MAMA", "MAMA_noconv0", "AAAA", "AAAA_shift"]
+MAIN_VARIANTS = ["MAMA", "MAMA_noconv0", "AAAA", "AAAA_shift"]
+SHIFT_STRENGTH = {"AAAA_shift_0.03": 0.03, "AAAA_shift_0.1": 0.1,
+                  "AAAA_shift_0.3": 0.3, "AAAA_shift": 1.0}
+VARIANT_ORDER = ["MAMA", "MAMA_noconv0", "AAAA",
+                 "AAAA_shift_0.03", "AAAA_shift_0.1", "AAAA_shift_0.3", "AAAA_shift"]
 LABEL = {
     "MAMA": "MAMA",
     "MAMA_noconv0": "MAMA, L0 conv sees only the current token",
     "AAAA": "AAAA",
-    "AAAA_shift": "AAAA, previous token given from step 1",
+    "AAAA_shift": "AAAA + previous token, strength 1",
+    "AAAA_shift_0.3": "AAAA + previous token, strength 0.3",
+    "AAAA_shift_0.1": "AAAA + previous token, strength 0.1",
+    "AAAA_shift_0.03": "AAAA + previous token, strength 0.03",
     "AMAM": "AMAM (Part 1)",
 }
 COLOR = {"MAMA": SLOTS[0], "MAMA_noconv0": SLOTS[0], "AAAA": SLOTS[3],
-         "AAAA_shift": SLOTS[3], "AMAM": SLOTS[1]}
-MARKER = {"MAMA": "o", "MAMA_noconv0": "o", "AAAA": "D", "AAAA_shift": "D", "AMAM": "s"}
-INTERVENED = {"MAMA_noconv0", "AAAA_shift"}
+         "AMAM": SLOTS[1], **{v: SLOTS[3] for v in SHIFT_STRENGTH}}
+MARKER = {"MAMA": "o", "MAMA_noconv0": "o", "AAAA": "D", "AMAM": "s",
+          **{v: "D" for v in SHIFT_STRENGTH}}
+INTERVENED = {"MAMA_noconv0", *SHIFT_STRENGTH}
 
 PIECE_ORDER = ["prev_token", "matching", "copying", "behaviour"]
 PIECE_COLOR = {"prev_token": SLOTS[1], "matching": SLOTS[0],
@@ -187,7 +196,7 @@ def plot_speed(summary: dict, save_path: Optional[str] = None) -> plt.Figure:
 
 
 def plot_training(runs: dict, save_path: Optional[str] = None) -> plt.Figure:
-    variants = [v for v in VARIANT_ORDER if v in runs]
+    variants = [v for v in MAIN_VARIANTS if v in runs]
     fig, ax = plt.subplots(figsize=(8.6, 4.0), constrained_layout=True)
     for v in variants:
         st = _style(v)
@@ -210,15 +219,20 @@ def plot_training(runs: dict, save_path: Optional[str] = None) -> plt.Figure:
 
 def plot_init_vs_speed(summary: dict, save_path: Optional[str] = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(7.6, 4.6), constrained_layout=True)
+    shift_labelled = False
     for v in [*VARIANT_ORDER, "AMAM"]:
         rows = [r for r in summary.get(v, {}).values()
                 if "init" in r and r["step_50"] is not None]
         if not rows:
             continue
         st = _style(v)
+        label = LABEL[v]
+        if v in SHIFT_STRENGTH:          # one legend entry for every strength
+            label = None if shift_labelled else "AAAA + previous token (any strength)"
+            shift_labelled = True
         ax.plot([r["init"]["prev_token"] for r in rows], [r["step_50"] for r in rows],
                 ls="", marker=st["marker"], ms=9, mfc=st["mfc"], mec=st["mec"],
-                mew=1.8, label=LABEL[v])
+                mew=1.8, label=label)
     ax.axvline(1 / 64, color=AXIS, lw=1)
     ax.text(1 / 64, 1.0, " chance", transform=ax.get_xaxis_transform(),
             fontsize=8, color=MUTED, va="top")
@@ -240,7 +254,7 @@ def plot_init_vs_speed(summary: dict, save_path: Optional[str] = None) -> plt.Fi
 
 def plot_pieces(runs: dict, window: tuple[int, int] = (-1200, 900),
                 save_path: Optional[str] = None) -> plt.Figure:
-    variants = [v for v in VARIANT_ORDER
+    variants = [v for v in MAIN_VARIANTS
                 if any("pieces" in r for r in runs.get(v, {}).values())]
     ncol = 2
     nrow = (len(variants) + 1) // ncol
@@ -283,6 +297,45 @@ def plot_pieces(runs: dict, window: tuple[int, int] = (-1200, 900),
     return fig
 
 
+def plot_dose(summary: dict, save_path: Optional[str] = None) -> plt.Figure:
+    """Experiment 3: step to 50% recall against the strength of the added
+    previous token, with plain AAAA and MAMA as reference bands."""
+    fig, ax = plt.subplots(figsize=(7.6, 4.4), constrained_layout=True)
+    for ref, text in (("AAAA", "AAAA, nothing added"), ("MAMA", "MAMA")):
+        ys = [r["step_50"] for r in summary.get(ref, {}).values() if r["step_50"]]
+        if ys:
+            ax.axhspan(min(ys), max(ys), color=COLOR[ref], alpha=0.15, lw=0)
+            ax.text(0.021, float(np.mean(ys)), f"{text} (range over seeds)",
+                    va="center", fontsize=8.5, color=INK_2)
+    xs_mean, ys_mean = [], []
+    for v, strength in sorted(SHIFT_STRENGTH.items(), key=lambda kv: kv[1]):
+        ys = [r["step_50"] for r in summary.get(v, {}).values() if r["step_50"]]
+        if not ys:
+            continue
+        ax.plot([strength] * len(ys), ys, ls="", marker="D", ms=8, mfc=SURFACE,
+                mec=COLOR[v], mew=1.8)
+        xs_mean.append(strength)
+        ys_mean.append(float(np.exp(np.mean(np.log(ys)))))
+    if xs_mean:
+        ax.plot(xs_mean, ys_mean, color=COLOR["AAAA_shift"], ls="--", lw=1.6,
+                label="AAAA + previous token (line: geometric mean over seeds)")
+        ax.legend(loc="upper right")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(0.02, 1.5)
+    ax.set_ylim(200, 20_000)
+    ax.set_xticks(sorted(SHIFT_STRENGTH.values()))
+    ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:g}"))
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:,.0f}"))
+    ax.set_xlabel("Strength of the added previous token\n"
+                  "(size relative to the current token's embedding, log scale)")
+    ax.set_ylabel("Step at which recall reaches 50% (log scale)")
+    ax.set_title("Experiment 3: does a stronger previous-token signal mean faster learning?")
+    _save(fig, save_path)
+    return fig
+
+
 def make_figures(results: Path, figures: Path) -> dict:
     figures.mkdir(parents=True, exist_ok=True)
     runs = load_runs(results)
@@ -291,7 +344,8 @@ def make_figures(results: Path, figures: Path) -> dict:
     for name, fig in [("figure_speed.png", plot_speed(summary)),
                       ("figure_training.png", plot_training(runs)),
                       ("figure_init_vs_speed.png", plot_init_vs_speed(summary)),
-                      ("figure_pieces.png", plot_pieces(runs))]:
+                      ("figure_pieces.png", plot_pieces(runs)),
+                      ("figure_dose.png", plot_dose(summary))]:
         _save(fig, str(figures / name))
         plt.close(fig)
         print(f"Saved {name}")

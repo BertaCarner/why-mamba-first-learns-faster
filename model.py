@@ -96,10 +96,11 @@ class HybridConfig:
     # Part 2 interventions (both off by default)
     # Mamba layers whose conv keeps only the current token, always.
     no_conv_layers: tuple[int, ...] = ()
-    # Add the previous token's embedding, through a fixed random rotation, to
-    # every position: the previous token is readable from the first step.
-    # The rotation keeps "A then B" apart from "B then A".
-    prev_token_shift: bool = False
+    # Add the previous token's embedding, through a fixed random rotation and
+    # times this factor, to every position (0 = off, 1 = full strength): the
+    # previous token is readable from the first step. The rotation keeps
+    # "A then B" apart from "B then A".
+    prev_token_shift: float = 0.0
 
     def __post_init__(self):
         if self.layer_pattern is None:
@@ -513,6 +514,7 @@ class HybridLM(nn.Module):
             rotation, _ = torch.linalg.qr(
                 torch.randn(config.d_model, config.d_model, generator=g))
             self.register_buffer("prev_shift", rotation)   # (D, D), not trained
+            self.prev_shift_scale = float(config.prev_token_shift)
         else:
             self.prev_shift = None
 
@@ -536,7 +538,7 @@ class HybridLM(nn.Module):
         x = self.embedding(input_ids)          # (B, L, D)
         if self.prev_shift is not None:
             prev = F.pad(x[:, :-1], (0, 0, 1, 0))    # (B, L, D), zeros at t=0
-            x = x + prev @ self.prev_shift.T
+            x = x + self.prev_shift_scale * (prev @ self.prev_shift.T)
         if self.pos_emb is not None:
             L = input_ids.shape[1]
             assert L <= self.config.max_seq_len, (

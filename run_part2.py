@@ -14,6 +14,12 @@ weights and data:
     AAAA_shift    AAAA given the previous token from step 1 (fixed shift)
                   → is the previous token ENOUGH for the speed?
 
+Experiment 3, dose–response: AAAA_shift_0.03 / _0.1 / _0.3 add the same
+shift at a fraction of its strength (AAAA_shift is strength 1). A linear
+probe reads the previous token at the embedding equally well at every
+strength, so this separates "the information is there" from "the signal is
+strong".
+
 Phases (each skips work already on disk; --force redoes it):
     train    train every variant, with formation checkpoints
     pieces   each piece of the circuit over training (pieces.py)
@@ -48,7 +54,11 @@ VARIANTS = {
     "MAMA":         ("MAMA", {}),
     "MAMA_noconv0": ("MAMA", {"no_conv_layers": (0,)}),
     "AAAA":         ("AAAA", {}),
-    "AAAA_shift":   ("AAAA", {"prev_token_shift": True}),
+    "AAAA_shift":   ("AAAA", {"prev_token_shift": 1.0}),
+    # Experiment 3: the same shift at lower strength
+    "AAAA_shift_0.3":  ("AAAA", {"prev_token_shift": 0.3}),
+    "AAAA_shift_0.1":  ("AAAA", {"prev_token_shift": 0.1}),
+    "AAAA_shift_0.03": ("AAAA", {"prev_token_shift": 0.03}),
 }
 
 RESULTS = Path("results")
