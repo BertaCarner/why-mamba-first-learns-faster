@@ -71,6 +71,11 @@ Notes on the design:
 - Both baselines are retrained, which also checks that Part 1's numbers
   reproduce.
 
+A third experiment was added after the first results: the same shift at
+strengths 0.03, 0.1 and 0.3, to tell apart having the previous token from
+having a strong signal of it (see
+[Experiment 3](#experiment-3-is-it-the-information-or-the-strength-of-the-signal)).
+
 Measures, for every variant and seed:
 
 - **Speed**: the step at which recall reaches 50%.
@@ -255,6 +260,34 @@ new. What Part 2 adds is a causal test of it inside a hybrid: removing the
 convolution, and handing pure attention the same signal, with identical
 initial weights and data, across three seeds.
 
+## Limitations
+
+- **Small and synthetic.** One synthetic task (repeated bigrams, a
+  vocabulary of 64, sequences of 64 tokens), 4-layer models with `d_model`
+  128, three seeds per variant. Nothing here is tested on a larger or pretrained
+  hybrid.
+- **The interventions are artificial, and models route around them.**
+  Each pair has identical initial weights and data, so the intervention is
+  the only difference. But a model can rebuild what was taken away: MAMA
+  without its convolution builds a previous-token head in L1, or uses L0's
+  recurrent state. "4× slower" is what losing the convolution costs this
+  model, not the convolution's contribution in isolation.
+- **MAMA's "equivalent strength" is a comparison of speeds.** Saying the
+  untrained convolution acts like a shift of strength 0.1 to 0.3 places
+  MAMA's speed on the experiment 3 curve. The size of the convolution's
+  previous-token signal was not measured directly.
+- **Readability is a linear probe.** It is fitted on 2,400 examples and
+  tested on 600 others, at the input of the induction head, which is
+  located in the trained model. It
+  shows whether the previous token can be decoded, not how strongly it
+  shows; experiment 3 is why that difference matters. "Initialisation"
+  means the step-1 checkpoint, after one training step.
+- **Speed is read from validation every 50 steps.** The step at which recall
+  reaches 50% is interpolated between those points.
+- **Not explained:** without its convolution, MAMA still learns about twice
+  as fast as AAAA, and 1.6× faster than AMAM, although its previous token is
+  no more readable at the start. This part does not test why.
+
 ## Run
 
 ```bash
@@ -262,9 +295,24 @@ pip install -r requirements.txt
 python run_part2.py --phase all --seeds 42 43 44
 ```
 
-Phases, in order: `train → pieces → check → figures`. `--variants` restricts
-the run to some variants. Work already on disk is skipped, so the same
-command continues an interrupted run; `--force` redoes it.
+This trains all seven variants (the four of experiments 1 and 2 and the
+three strengths of experiment 3) and measures them. Phases, in order:
+`train → pieces → check → figures`. `--variants` restricts the run to some
+variants, for example experiment 3 alone:
+
+```bash
+python run_part2.py --phase all --seeds 42 43 44 --variants AAAA_shift_0.03 AAAA_shift_0.1 AAAA_shift_0.3
+```
+
+Work already on disk is skipped, so the same command continues an
+interrupted run; `--force` redoes it.
+
+The results of all three experiments are in `results/` (without the
+checkpoints), so the figures can be rebuilt without a GPU:
+
+```bash
+python figures.py
+```
 
 ### On Kaggle
 
@@ -277,16 +325,27 @@ In the notebook settings choose *Accelerator → GPU* and turn *Internet* on:
 !zip -qr /kaggle/working/outputs.zip results figures -x "results/checkpoints/formation/*"
 ```
 
-Training takes about 15 minutes per MAMA variant and 6 per AAAA variant on
-a Kaggle GPU, so the whole run should fit in one session.
+On a Kaggle GPU, training takes about 14 minutes per MAMA model and 6 per
+AAAA model, so all seven variants with three seeds take about 3 hours
+and fit in one session.
+
+Check the first lines of the log before leaving it running: each `TRAIN`
+line must end in `| cuda`. On a CPU (`| cpu`) a single AAAA model takes over
+an hour, and the run will not finish within Kaggle's 12-hour limit. A
+version saved with *Save & Run All* uses the accelerator chosen when it was
+saved.
+
+When it finishes, download only `outputs.zip` from the version's *Output*
+tab; the working folder also holds the formation checkpoints (several GB).
 
 ## Files
 
 From Part 1 ([commit 33fe3f0](https://github.com/BertaCarner/interpretability-hybrid-model/tree/33fe3f0)):
 
-- `model.py`: the hybrid model, plus the two interventions (`no_conv_layers`,
-  `prev_token_shift` in `HybridConfig`). Both are off by default, and a
-  default model has exactly Part 1's weights for the same seed.
+- `model.py`: the hybrid model, plus the two interventions in
+  `HybridConfig`: `no_conv_layers`, and `prev_token_shift`, the strength of
+  the added previous token (0 = off, 1 = full). Both are off by default, and
+  a default model has exactly Part 1's weights for the same seed.
 - `data.py`, `train.py`: the induction task and training loop, unchanged.
 - `pieces.py`: each piece of the circuit over training. One change: the
   first checkpoint is always measured, even for a run that never learns.
@@ -296,8 +355,20 @@ From Part 1 ([commit 33fe3f0](https://github.com/BertaCarner/interpretability-hy
 
 New in Part 2:
 
-- `run_part2.py`: the experiment.
-- `figures.py`: the figures, in Part 1's style.
+- `run_part2.py`: the experiments; the seven variants are listed in
+  `VARIANTS`.
+- `figures.py`: the figures, in Part 1's style, and `results/summary.json`:
+  - `figure_speed.png`: step at which recall reaches 50%, every variant;
+  - `figure_training.png`: recall over training, experiments 1 and 2;
+  - `figure_init_vs_speed.png`: previous token readable at the start
+    against speed;
+  - `figure_pieces.png`: each piece of the circuit over training,
+    experiments 1 and 2;
+  - `figure_dose.png`: experiment 3, strength against speed.
+- `results/`: training logs, circuit pieces (`pieces_*.json`), recall with
+  each layer skipped and attention patterns (`circuit_*.json`) for every
+  variant and seed, and `summary.json`. Checkpoints are not included.
+- `figures/<seed>/`: the training curve of every run.
 
 ## License
 
