@@ -84,7 +84,129 @@ Measures, for every variant and seed:
 
 ## Results
 
-Pending: the run is in progress.
+Three seeds per variant (42, 43, 44). The numbers behind every figure are in
+[`results/summary.json`](results/summary.json).
+
+### Experiments 1 and 2: needed, and enough?
+
+![Step at which recall reaches 50%, per variant and seed](figures/figure_speed.png)
+
+Step at which recall reaches 50%:
+
+| Variant | seed 42 | seed 43 | seed 44 | Speed-up over AAAA |
+|---|---|---|---|---|
+| MAMA | 724 | 752 | 702 | 8.7× |
+| MAMA, L0 conv sees only the current token | 2,967 | 2,861 | 3,116 | 2.1× |
+| AAAA | 5,933 | 5,912 | 7,176 | 1× |
+| AAAA + previous token from step 1 | 455 | 470 | 472 | 13.6× |
+
+Both baselines reproduce Part 1. (Part 1's table gives the first logged step
+above 50%, e.g. 750 / 800 / 750 for MAMA; here the step is interpolated
+between log points.)
+
+**Is a readable previous token enough? Yes, more than enough.** Given the
+previous token from the first step, pure attention learns the task almost 14×
+sooner than without it, and sooner than MAMA. Its circuit also shrinks to a
+single layer. With the previous token already in every position, no
+attention head has to learn the previous-token step, so the heads of L0
+become the induction head directly; recall stays at 89–100% with L1, L2 or
+L3 skipped.
+
+**Is the convolution needed? For most of MAMA's advantage, yes.** With its
+L0 convolution limited to the current token, MAMA learns 4× more slowly,
+and its previous token is no more readable at initialisation than in AAAA
+(3–6%, against 13–15% with the convolution). It rebuilds the
+previous-token step another way:
+
+- in seeds 42 and 44, L1 attention becomes a previous-token head (from `B`
+  it attends to `A₁`) and L3 attention becomes the induction head: the same
+  circuit as pure attention, two layers up;
+- in seed 43, L0's recurrent state takes over the convolution's job (with
+  that state switched off, recall falls to 1%) and L1 stays the induction
+  head.
+
+**What the hypothesis does not explain.** Even without its convolution,
+MAMA learns about twice as fast as AAAA (and 1.6× faster than AMAM, from
+Part 1), although its previous token is no more readable at
+initialisation. So how readable the previous token is at the start accounts
+for most of the speed, but not all of it.
+
+### Does a readable previous token at initialisation predict speed?
+
+![Previous token readable at initialisation against speed](figures/figure_init_vs_speed.png)
+
+Each marker is one training run. The x-axis is the probe from
+[`pieces.py`](pieces.py) at step 1: how often `A₁` can be read at `B`'s
+position, at the input of the layer that ends up as the induction head. The
+y-axis is the step at which recall reaches 50%.
+
+Most runs fall along one trend: the more readable the previous token at the
+start, the sooner the model learns. The exception is MAMA without its
+convolution (hollow blue), which sits well below AAAA and AMAM at the same
+readability.
+
+### What forms when
+
+![Each piece of the circuit over training, four variants](figures/figure_pieces.png)
+
+The four measures from Part 1, aligned on the step where recall reaches 50%
+in each seed (one line per seed).
+
+- **The attention head learning *where to look* is still the last piece in
+  every run** (blue line, halfway 13 to 171 steps after recall reaches
+  50%), as in Part 1.
+- **Given the previous token, nothing else has to wait for it.** In AAAA +
+  previous token, the orange line is at 1 from the first step, and copying
+  and recall jump together within about 100 steps.
+- **Without the convolution, MAMA has to build the previous-token step
+  first** (orange line, halfway about 70 to 125 steps before recall reaches 50%),
+  like pure attention does.
+
+### Experiment 3: is it the information, or the strength of the signal?
+
+Running. A detail found while preparing it changes what experiment 2 shows.
+At the embedding, a linear probe reads the previous token almost perfectly
+whatever the strength of the shift, even at 3% of full strength: the
+previous token's embedding is added cleanly, so any trace of it is enough to
+decode it. "Readable" therefore cannot tell a strong signal from a faint
+one.
+
+Experiment 3 repeats AAAA + previous token at strengths 0.03, 0.1 and 0.3
+(experiment 2 used 1), three seeds each:
+
+- if the model only needs the information to be there, every strength
+  learns as fast as strength 1 (about 465 steps);
+- if it needs a strong signal, weaker strengths learn more slowly, towards
+  plain AAAA (about 6,300 steps).
+
+## Related work
+
+- **Olsson et al. (2022), [In-context Learning and Induction
+  Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html),
+  Argument 2.** Their "smeared key" models give each attention head a
+  trainable mix of the current and the previous token's key. With it,
+  in-context learning forms in one-layer models, which cannot do it
+  otherwise, and forms earlier in deeper ones. Experiment 2 finds the same
+  with a fixed shift that is never trained and is added to the residual
+  stream rather than to the keys. Part 2 adds that a Mamba convolution plays
+  this role in a hybrid, even untrained.
+- **Fu et al. (2023), [Hungry Hungry Hippos
+  (H3)](https://arxiv.org/abs/2212.14052).** H3 builds a shift SSM, which
+  keeps the previous token in its state, into each layer so that a state
+  space model can do associative recall and induction.
+- **So et al. (2021), [Primer](https://arxiv.org/abs/2109.08668).** An
+  architecture search for faster-training transformers found, among its two
+  main changes, a depthwise convolution after each query, key and value
+  projection.
+- **Arora et al. (2023), [Zoology](https://arxiv.org/abs/2312.04927).**
+  Measures how much worse gated-convolution models are than attention at
+  associative recall, and shows that convolution–attention hybrids close
+  most of the gap.
+
+The idea that a short shift or convolution helps induction is therefore not
+new. What Part 2 adds is a causal test of it inside a hybrid: removing the
+convolution, and handing pure attention the same signal, with identical
+initial weights and data, across three seeds.
 
 ## Run
 
