@@ -87,6 +87,25 @@ Measures, for every variant and seed:
 Three seeds per variant (42, 43, 44). The numbers behind every figure are in
 [`results/summary.json`](results/summary.json).
 
+### In short
+
+- **The Mamba convolution is needed for most of MAMA's head start.** With
+  its first-layer convolution limited to the current token, MAMA learns 4×
+  more slowly.
+- **Handing pure attention the previous token is enough.** Given it from
+  the first step, pure attention learns up to 14× sooner, faster than MAMA,
+  and solves the task with a single layer.
+- **What matters is how strong that signal is, not whether it can be read.**
+  A faint but fully readable previous token is ignored; from there on, the
+  stronger it is, the sooner the model learns. The hypothesis, stated in
+  terms of readability, was the right idea measured the wrong way.
+- **So the answer to "why":** the untrained Mamba convolution already writes
+  a usable "previous token" signal into every position. The attention layer
+  above it can become an induction head straight away, without first
+  learning a previous-token head, which is the slow step in pure attention.
+- **Not fully explained:** without its convolution MAMA is still about twice
+  as fast as pure attention.
+
 ### Experiments 1 and 2: needed, and enough?
 
 ![Step at which recall reaches 50%, per variant and seed](figures/figure_speed.png)
@@ -140,10 +159,16 @@ Each marker is one training run. The x-axis is the probe from
 position, at the input of the layer that ends up as the induction head. The
 y-axis is the step at which recall reaches 50%.
 
-Most runs fall along one trend: the more readable the previous token at the
-start, the sooner the model learns. The exception is MAMA without its
-convolution (hollow blue), which sits well below AAAA and AMAM at the same
-readability.
+Two things break the idea that readability alone sets the speed:
+
+- MAMA without its convolution (hollow blue) sits well below AAAA and AMAM
+  at the same readability.
+- AAAA + previous token at strengths 0.1, 0.3 and 1 (hollow yellow at 100%)
+  are all fully readable, but take about 1,900, 580 and 465 steps.
+  Experiment 3 below shows why: what matters is how strong the signal is,
+  not whether a probe can find it. (At strength 0.03 the model ignores the
+  shift and builds its induction head in L1, where the previous token is
+  only 3–5% readable, so those runs sit with plain AAAA.)
 
 ### What forms when
 
@@ -164,20 +189,42 @@ in each seed (one line per seed).
 
 ### Experiment 3: is it the information, or the strength of the signal?
 
-Running. A detail found while preparing it changes what experiment 2 shows.
-At the embedding, a linear probe reads the previous token almost perfectly
-whatever the strength of the shift, even at 3% of full strength: the
-previous token's embedding is added cleanly, so any trace of it is enough to
-decode it. "Readable" therefore cannot tell a strong signal from a faint
-one.
+A detail found while preparing this experiment changes how experiment 2
+should be read. At the embedding, a linear probe reads the previous token
+almost perfectly whatever the strength of the shift, even at 3% of full
+strength: the previous token's embedding is added cleanly, so any trace of
+it is enough to decode it. "Readable" cannot tell a strong signal from a
+faint one.
 
-Experiment 3 repeats AAAA + previous token at strengths 0.03, 0.1 and 0.3
-(experiment 2 used 1), three seeds each:
+So experiment 3 repeats AAAA + previous token at strengths 0.03, 0.1 and
+0.3 (experiment 2 used 1), three seeds each. If the model only needs the
+information to be there, every strength should learn as fast as strength 1;
+if it needs a strong signal, weaker strengths should learn more slowly.
 
-- if the model only needs the information to be there, every strength
-  learns as fast as strength 1 (about 465 steps);
-- if it needs a strong signal, weaker strengths learn more slowly, towards
-  plain AAAA (about 6,300 steps).
+![Strength of the added previous token against speed](figures/figure_dose.png)
+
+| Strength | seed 42 | seed 43 | seed 44 | Induction head |
+|---|---|---|---|---|
+| 0 (plain AAAA) | 5,933 | 5,912 | 7,176 | L1 |
+| 0.03 | 6,380 | 6,881 | 7,324 | L1 |
+| 0.1 | 1,870 | 1,873 | 1,894 | L0 |
+| 0.3 | 578 | 564 | 587 | L0 |
+| 1 | 455 | 470 | 472 | L0 |
+
+**It is the strength.** At 0.03 the previous token is fully readable at the
+embedding, yet the model ignores it: it learns as slowly as plain AAAA and
+builds the same two-layer circuit, with its own previous-token head in L0
+and the induction head in L1. (In two seeds both work one position later,
+at `B+1`, a variant plain AAAA also uses in one seed.) From 0.1 upwards it uses the signal (the
+induction head moves into L0, as at full strength), and the stronger the
+signal, the sooner it learns. The three seeds agree closely at every
+strength.
+
+MAMA's speed (about 725 steps) falls between strengths 0.1 and 0.3: in this
+sense, the untrained Mamba convolution hands the attention layer above it a
+previous-token signal comparable to a shift of roughly a fifth to a third
+of a token's own size. That is a comparison of speeds, not a measurement of
+the convolution's output.
 
 ## Related work
 

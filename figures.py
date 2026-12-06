@@ -305,8 +305,8 @@ def plot_dose(summary: dict, save_path: Optional[str] = None) -> plt.Figure:
         ys = [r["step_50"] for r in summary.get(ref, {}).values() if r["step_50"]]
         if ys:
             ax.axhspan(min(ys), max(ys), color=COLOR[ref], alpha=0.15, lw=0)
-            ax.text(0.021, float(np.mean(ys)), f"{text} (range over seeds)",
-                    va="center", fontsize=8.5, color=INK_2)
+            ax.text(1.45, float(np.mean(ys)), f"{text} (range over seeds)",
+                    ha="right", va="center", fontsize=8.5, color=INK_2)
     xs_mean, ys_mean = [], []
     for v, strength in sorted(SHIFT_STRENGTH.items(), key=lambda kv: kv[1]):
         ys = [r["step_50"] for r in summary.get(v, {}).values() if r["step_50"]]
@@ -319,7 +319,7 @@ def plot_dose(summary: dict, save_path: Optional[str] = None) -> plt.Figure:
     if xs_mean:
         ax.plot(xs_mean, ys_mean, color=COLOR["AAAA_shift"], ls="--", lw=1.6,
                 label="AAAA + previous token (line: geometric mean over seeds)")
-        ax.legend(loc="upper right")
+        ax.legend(loc="lower left")
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlim(0.02, 1.5)
